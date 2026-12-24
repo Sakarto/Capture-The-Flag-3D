@@ -2,6 +2,13 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#66aaff" />
     <title>Capture the Flag: 3D</title>
     <style>
       .readyBtn {
@@ -146,7 +153,7 @@
           ui-serif, Georgia, "Times New Roman", serif; /* ✅ fancier */
         font-weight: 900;
         font-size: clamp(
-          44px,
+          26px,
           7vw,
           96px
         ); /* ✅ responsive so it won't smash UI */
@@ -327,7 +334,7 @@
           Arial,
           sans-serif;
         font-weight: 800;
-        font-size: 150px;
+        font-size: clamp(80px, 20vmin, 150px);
 
         color: rgba(220, 220, 220, 0.45);
         -webkit-text-stroke: 6px rgba(255, 255, 255, 0.18);
@@ -339,9 +346,29 @@
         user-select: none;
       }
 
+      html,
       body {
         margin: 0;
+        height: 100%;
         overflow: hidden;
+        overscroll-behavior: none;
+      }
+      body {
+        position: fixed; /* stops iOS rubber-band scrolling */
+        inset: 0;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+      }
+      .panel,
+      .input {
+        box-sizing: border-box; /* padding used to push these off phones */
       }
       #hud {
         position: fixed;
@@ -384,6 +411,7 @@
         inset: 0;
         display: grid;
         place-items: center;
+        overflow-y: auto;
         background: rgba(0, 0, 0, 0.45);
         z-index: 10;
       }
@@ -508,6 +536,225 @@
         opacity: 0.75;
         font-size: 13px;
       }
+
+      .matchResult {
+        display: none;
+        margin-bottom: 10px;
+        text-align: center;
+        font-size: 24px;
+        font-weight: 900;
+        letter-spacing: 1px;
+      }
+
+      .pauseText {
+        text-align: center;
+        font-family: system-ui;
+        color: white;
+      }
+      .pauseText b {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 34px;
+        letter-spacing: 1px;
+      }
+
+      /* "your flag was taken" etc. */
+      #banner {
+        position: fixed;
+        top: calc(74px + env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 8;
+        max-width: 92vw;
+        padding: 8px 16px;
+        border-radius: 12px;
+        background: rgba(0, 0, 0, 0.6);
+        color: white;
+        font: 800 18px system-ui;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 200ms;
+      }
+      #banner.show {
+        opacity: 1;
+      }
+
+      #netStatus {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        display: none;
+        place-items: center;
+        background: rgba(0, 0, 0, 0.55);
+        color: white;
+        font: 800 22px system-ui;
+      }
+
+      /* ---------- touch controls ---------- */
+      #touchUi {
+        display: none;
+      }
+      body.touch.playing #touchUi {
+        display: block;
+      }
+      #stick {
+        position: fixed;
+        left: calc(28px + env(safe-area-inset-left));
+        bottom: calc(28px + env(safe-area-inset-bottom));
+        z-index: 6;
+        width: 120px;
+        height: 120px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.16);
+        border: 2px solid rgba(255, 255, 255, 0.4);
+        box-sizing: border-box;
+        pointer-events: none;
+      }
+      #stickKnob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 54px;
+        height: 54px;
+        margin: -27px 0 0 -27px;
+        border-radius: 50%;
+        background: var(--team-idle);
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        box-sizing: border-box;
+      }
+      #dashBtn {
+        position: fixed;
+        right: calc(30px + env(safe-area-inset-right));
+        bottom: calc(40px + env(safe-area-inset-bottom));
+        z-index: 7;
+        width: 92px;
+        height: 92px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        touch-action: none;
+        --fill: 0%;
+        background: conic-gradient(
+          rgba(255, 255, 255, 0.9) var(--fill),
+          rgba(0, 0, 0, 0.35) 0
+        );
+      }
+      #dashBtn span {
+        position: absolute;
+        inset: 7px;
+        display: grid;
+        place-content: center;
+        border-radius: 50%;
+        background: #8b8f94;
+        color: rgba(0, 0, 0, 0.8);
+        font: 900 18px system-ui;
+      }
+      #dashBtn small {
+        font: 700 10px system-ui;
+      }
+      #dashBtn.ready {
+        background: white;
+      }
+      #dashBtn.ready span {
+        background: #00ff78;
+      }
+      #dashBtn:active {
+        transform: scale(0.94);
+      }
+
+      body.touch #keysHud {
+        display: none !important;
+      }
+      body.touch #scoreboard {
+        top: calc(10px + env(safe-area-inset-top));
+        padding: 7px 12px;
+        cursor: pointer;
+      }
+      body.touch #hud {
+        left: calc(8px + env(safe-area-inset-left));
+        top: calc(10px + env(safe-area-inset-top));
+        padding: 6px 9px;
+        font-size: 12px;
+      }
+      body.touch #banner {
+        top: calc(62px + env(safe-area-inset-top));
+        font-size: 15px;
+      }
+      /* leaderboard would cover the screen, so tap the score to open it */
+      body.touch #leaderboardHud {
+        display: none !important;
+      }
+      body.touch.playing.showLb #leaderboardHud {
+        display: flex !important;
+        top: calc(58px + env(safe-area-inset-top));
+        right: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 9;
+        max-height: calc(100% - 80px);
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.94);
+      }
+      body.touch .lbLineValue {
+        color: #111;
+        text-shadow: none;
+      }
+      body.touch .lbLineName {
+        -webkit-text-stroke: 0;
+        text-shadow: none;
+      }
+      body.touch .lbStatTitle {
+        margin: 2px 0;
+        font-size: 15px;
+        text-shadow: none;
+      }
+      body.touch #leaderboardTitle {
+        font-size: 19px;
+      }
+      @media (max-width: 480px) {
+        /* portrait: the score is in the middle, so tuck this underneath it */
+        body.touch #hud {
+          top: calc(56px + env(safe-area-inset-top));
+        }
+        body.touch #banner {
+          top: calc(130px + env(safe-area-inset-top));
+        }
+      }
+      @media (max-height: 640px) {
+        #titleScreenText {
+          display: none !important; /* no room for it above the join panel */
+        }
+        .panel {
+          padding: 10px 14px;
+          margin: 8px 0;
+        }
+        .title,
+        .hint {
+          display: none;
+        }
+        .inputName,
+        .teamBtn {
+          padding: 9px 12px;
+        }
+        .teamRow,
+        .lists,
+        .readyBtn {
+          margin-top: 8px;
+        }
+        .readyBtn {
+          padding: 12px;
+        }
+        .names {
+          max-height: 60px;
+        }
+        .lobbyStartText {
+          margin-top: 6px;
+          font-size: 26px;
+          -webkit-text-stroke: 0;
+          color: white;
+        }
+      }
     </style>
   </head>
 
@@ -544,6 +791,7 @@
     <!-- ✅ THIS MUST BE IN BODY (NOT INSIDE SCRIPT) -->
     <div id="join" class="overlay">
       <div class="panel">
+        <div id="matchResult" class="matchResult"></div>
         <div class="title">Join Game</div>
 
         <input
@@ -551,6 +799,10 @@
           class="input inputName"
           placeholder="Player name"
           maxlength="18"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          enterkeyhint="done"
         />
 
         <div class="teamRow">
@@ -580,17 +832,32 @@
           </div>
         </div>
 
-        <div class="hint">Pick a team, then press GET READY.</div>
+        <div class="hint">
+          Pick a team, then press GET READY. Grab the enemy flag and bring it
+          back to your checkerboard. First to 5 wins.
+        </div>
       </div>
     </div>
 
     <div id="freezeCountdown">3</div>
-    <div id="pause" class="overlay" style="display: none"></div>
+    <div id="pause" class="overlay" style="display: none">
+      <div class="pauseText">
+        <b>CLICK TO PLAY</b>
+        WASD to move · mouse to look · R to dash · Esc to pause
+      </div>
+    </div>
+    <div id="banner"></div>
+    <div id="netStatus">Reconnecting…</div>
+
+    <div id="touchUi">
+      <div id="stick"><div id="stickKnob"></div></div>
+      <button id="dashBtn">
+        <span>DASH<small id="dashNote"></small></span>
+      </button>
+    </div>
 
     <script type="module">
-      import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
-      // ✅ prevent ReferenceError (you can create it later if you want)
-      let frontMarker = null;
+      import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.min.js";
       let pointerLocked = false;
       let viewYaw = 0;
       let viewPitch = 0;
@@ -602,7 +869,6 @@
       // spectator position (similar to title screen, slightly closer)
       const FIELD_SIZE = 500;
       const HALF = FIELD_SIZE / 2;
-      const CAR_R = 1; // ✅ must match server CAR_R
       const DEATH_SPEC_POS = new THREE.Vector3(0, 60, -HALF - 25);
 
       function defaultSpawnYaw(team) {
@@ -637,9 +903,20 @@
         if (myHood) myHood.visible = first;
       }
 
+      // phones/tablets get the joystick; a real mouse or touch can switch it later
+      let touchMode = matchMedia("(pointer: coarse)").matches;
+      function setTouchMode(on) {
+        touchMode = on;
+        document.body.classList.toggle("touch", on);
+        if (on && paused) setPaused(false);
+      }
+
       document.addEventListener("pointerlockchange", () => {
-        const el = document.pointerLockElement;
-        pointerLocked = !!el; // good enough for your if (!pointerLocked) checks
+        pointerLocked = !!document.pointerLockElement;
+        if (!joined || touchMode) return;
+        // Esc only releases the mouse (the page never sees the key), so this is
+        // what has to open and close the pause screen
+        setPaused(!pointerLocked);
       });
 
       function applyKeyColors(team) {
@@ -656,26 +933,27 @@
           root.style.setProperty("--team-pressed", "#555");
         }
       }
-      function setKeysTeamColor(team) {
-        const hud = document.getElementById("keysHud");
-        if (!hud) return;
-
-        if (team === "red") {
-          hud.style.setProperty("--team-rgb", "255, 74, 74");
-        } else if (team === "blue") {
-          hud.style.setProperty("--team-rgb", "74, 163, 255");
-        } else {
-          hud.style.setProperty("--team-rgb", "180, 180, 180");
-        }
-      }
-
       // ---- Join state (NO PROMPTS) ----
+      const store = {
+        get: (k) => {
+          try {
+            return localStorage.getItem(k);
+          } catch {
+            return null; // private mode
+          }
+        },
+        set: (k, v) => {
+          try {
+            localStorage.setItem(k, v);
+          } catch {}
+        },
+      };
       let myName = "";
       let myTeam = null; // "red" | "blue" | null
 
       const TEAM_COLORS = {
-        red: "#99231d",
-        blue: "#000080",
+        red: "#ff2800", // same as the scoreboard, readable on both halves
+        blue: "#00b4d8",
       };
 
       const teamColor = (t) => TEAM_COLORS[t] ?? "rgba(255,255,255,0.7)";
@@ -701,37 +979,28 @@
       let myLockUntil = 0;
       let hasTeam = false;
       let isReady = false;
-      let inGame = false;
       let serverRunning = false;
-      let wasServerRunning = false;
       let joined = false;
-      let pendingJoin = false; // ✅ NEW
       let dashRequested = false;
       const DASH_COOLDOWN_S = 5;
 
-      const lastPos = new Map(); // id -> {x,z,t}
-      function getVelocity(p) {
-        const nowT = performance.now() / 1000;
-        const prev = lastPos.get(p.id);
-        lastPos.set(p.id, { x: p.x, z: p.z, t: nowT });
-
-        if (!prev) return { vx: 0, vz: 0 };
-        const dt = Math.max(1e-4, nowT - prev.t);
-        return { vx: (p.x - prev.x) / dt, vz: (p.z - prev.z) / dt };
+      // The server stamps locks and cooldowns with ITS clock. Phone clocks can be
+      // seconds off, which broke the countdown, so track the difference.
+      let clockOffset = null;
+      function syncClock(serverT) {
+        const o = serverT - Date.now() / 1000;
+        // the least-delayed packet gives the best estimate; drift slowly otherwise
+        clockOffset =
+          clockOffset === null || Math.abs(o - clockOffset) > 1
+            ? o
+            : Math.max(o, clockOffset - 0.0002);
       }
+      const serverNow = () => Date.now() / 1000 + (clockOffset ?? 0);
+
       function showJoin() {
-        joined = false;
-        myTeam = null;
-        myName = "";
-        nameInput.value = "";
         joinEl.style.display = "grid";
         document.getElementById("titleScreenText").style.display = "block";
         setInTitleScreen(true);
-      }
-      function scoreboardTeamColor(team) {
-        const el = document.querySelector(`#scoreboard .score.${team}`);
-        if (!el) return "rgba(255,255,255,0.9)";
-        return getComputedStyle(el).color;
       }
       function hideJoin() {
         joinEl.style.display = "none";
@@ -745,6 +1014,8 @@
           ? "none"
           : "flex";
         if (leaderboardHud) leaderboardHud.style.display = on ? "none" : "flex";
+        document.body.classList.toggle("playing", !on);
+        document.body.classList.remove("showLb");
       }
       // ---- Name sprite ----
       function makeNameSprite(text, color = "white") {
@@ -769,6 +1040,11 @@
         sprite.scale.set(12, 3.2, 1);
         return sprite;
       }
+      function removeLabel(sprite) {
+        scene.remove(sprite);
+        sprite.material.map.dispose();
+        sprite.material.dispose();
+      }
 
       // ---- Three.js setup ----
       const scene = new THREE.Scene();
@@ -777,84 +1053,79 @@
       const camera = new THREE.PerspectiveCamera(
         75,
         innerWidth / innerHeight,
-        0.1,
+        0.5, // 0.1 made the ground markings flicker in the distance
         1200
       );
       scene.add(camera);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setSize(innerWidth, innerHeight);
-      renderer.setPixelRatio(devicePixelRatio);
       document.body.appendChild(renderer.domElement);
       renderer.domElement.style.cursor = "crosshair"; // optional; gets hidden in pointer lock
 
-      pauseEl?.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        resumeFromPause();
-      });
-
+      // lock the mouse; the pause screen closes once the browser says it worked
       function requestLock() {
-        if (!joined) return;
+        if (!joined || touchMode) return;
         if (document.pointerLockElement === renderer.domElement) return;
-        renderer.domElement.requestPointerLock();
+        // Chrome refuses for about a second after Esc: stay paused, click again
+        renderer.domElement.requestPointerLock()?.catch?.(() => {});
       }
-
-      // click to lock when in game
-      renderer.domElement.addEventListener("mousedown", () => {
-        if (!joined) return;
-        if (paused) {
-          resumeFromPause();
-          return;
-        }
-        renderer.domElement.requestPointerLock();
-      });
+      pauseEl.addEventListener("click", requestLock);
+      renderer.domElement.addEventListener("click", requestLock);
 
       // mouse-look
       window.addEventListener("mousemove", (e) => {
         if (!pointerLocked) return;
 
-        viewYaw -= e.movementX * MOUSE_SENS;
-        viewPitch -= e.movementY * MOUSE_SENS;
+        turnView(e.movementX, e.movementY, MOUSE_SENS);
+      });
+
+      function turnView(dx, dy, sens) {
+        viewYaw -= dx * sens;
+        viewPitch -= dy * sens;
 
         // clamp pitch like Minecraft
         viewPitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, viewPitch));
-      });
-
-      window.addEventListener(
-        "keydown",
-        (e) => {
-          if (e.code !== "Escape") return;
-          if (!joined) return;
-
-          e.preventDefault();
-          e.stopPropagation();
-
-          if (!paused) {
-            setPaused(true);
-          } else {
-            // optional: let ESC also resume (click already does)
-            // resumeFromPause();
-          }
-        },
-        true
-      );
+      }
 
       window.addEventListener("keydown", (e) => {
-        if (e.code === "KeyR") {
-          if (e.repeat) return; // ✅ prevents hold-to-spam
+        if (e.code === "KeyR" && !e.repeat && joined && !paused) {
           dashRequested = true;
         }
       });
 
       renderer.domElement.tabIndex = 0;
       renderer.domElement.style.outline = "none";
-      window.addEventListener("pointerdown", () => renderer.domElement.focus());
+      window.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (e.pointerType === "touch" && !touchMode) setTouchMode(true);
+          else if (e.pointerType === "mouse" && touchMode) setTouchMode(false);
+        },
+        true
+      );
 
-      window.addEventListener("resize", () => {
-        camera.aspect = innerWidth / innerHeight;
+      function resize() {
+        const w = innerWidth;
+        const h = innerHeight;
+        camera.aspect = w / h;
+        // held upright, 75° tall is a keyhole view: widen until ~60° fits across
+        const need =
+          2 * Math.atan(Math.tan(Math.PI / 6) / camera.aspect) * (180 / Math.PI);
+        camera.fov = Math.min(95, Math.max(75, need));
         camera.updateProjectionMatrix();
-        renderer.setSize(innerWidth, innerHeight);
-        renderer.setPixelRatio(devicePixelRatio);
-      });
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // 3x melts phones
+        renderer.setSize(w, h);
+
+        // keep the hood strip + dash dot at the bottom edge for any FOV
+        const tan = Math.tan((camera.fov * Math.PI) / 360);
+        if (myHood) {
+          // upright phones see far more of it, so sink it further
+          myHood.position.y = -1.35 * tan + (w < h ? -0.12 : 0.086);
+          for (const o of [dashDot, dashDotText, dashRing]) {
+            o.position.y = -1.16 * tan + 0.16;
+          }
+        }
+      }
+      window.addEventListener("resize", resize);
 
       scene.add(new THREE.AmbientLight(0xffffff, 0.7));
       const dir = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -886,6 +1157,13 @@
       midLine.rotation.x = -Math.PI / 2;
       midLine.position.y = 0.02;
       scene.add(midLine);
+
+      // Faint grid: on flat color you can't tell how fast you're going
+      const grid = new THREE.GridHelper(FIELD_SIZE, 25, 0x000000, 0x000000);
+      grid.material.transparent = true;
+      grid.material.opacity = 0.22;
+      grid.position.y = 0.015;
+      scene.add(grid);
 
       // Visual tiles (your existing stuff)
       const YELLOW_DEPTH = 50;
@@ -1006,23 +1284,26 @@
       addWall(+B, 0, WALL_THICK, FIELD_SIZE + WALL_THICK);
       addWall(-B, 0, WALL_THICK, FIELD_SIZE + WALL_THICK);
 
-      // Car
+      // Cars
+      const CAR_Y = 1; // 2 tall, so this sits it on the ground
+      const EYE_Y = 2.5;
+      const LABEL_Y = 3.6;
       const car = new THREE.Mesh(
         new THREE.BoxGeometry(2, 2, 2),
         new THREE.MeshStandardMaterial({ color: 0x111111 })
       );
-      car.position.y = 0.3;
+      car.position.y = CAR_Y;
       scene.add(car);
 
       let myLabel = null;
 
       const otherCars = new Map();
-      function makeOtherCar() {
+      function makeOtherCar(team) {
         const m = new THREE.Mesh(
           new THREE.BoxGeometry(2, 2, 2),
-          new THREE.MeshStandardMaterial({ color: 0x111111 })
+          new THREE.MeshStandardMaterial({ color: teamColor(team) })
         );
-        m.position.y = 0.3;
+        m.position.y = CAR_Y;
         scene.add(m);
         return m;
       }
@@ -1132,6 +1413,8 @@
         dashDotText.visible = false;
       }
 
+      resize();
+
       // ================= FLAGS (PART C) =================
 
       const scoreRedEl = document.getElementById("scoreRed");
@@ -1212,6 +1495,7 @@
         el.classList.toggle("pressed", down);
       }
       window.addEventListener("keydown", (e) => {
+        if (!joined || paused) return; // e.g. typing "dawson" as your name
         if (e.code === "KeyW") {
           keys.w = true;
           setKeyViz("w", true);
@@ -1249,47 +1533,212 @@
         }
       });
 
-      // WebSocket (same as your current)
-      const WS_PROTO = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${WS_PROTO}://${location.host}`);
-
-      function closeWS() {
-        try {
-          ws.close(1000, "leaving");
-        } catch {}
+      // Stop moving. Without this, a key held while you alt-tab stays held.
+      function releaseInputs() {
+        for (const k of Object.keys(keys)) {
+          keys[k] = false;
+          setKeyViz(k, false);
+        }
+        dashRequested = false;
+        stickId = lookId = null;
+        setStick(0, 0);
+        sendInput();
       }
 
-      window.addEventListener("pagehide", closeWS);
-      window.addEventListener("beforeunload", closeWS);
+      // ---- Touch controls: left side = joystick, right side = look ----
+      const TOUCH_SENS = 0.0065; // radians per px
+      const STICK_R = 50; // px of thumb travel for full speed
+      const STICK_DEAD = 0.12;
+      const stickEl = document.getElementById("stick");
+      const knobEl = document.getElementById("stickKnob");
+      const dashBtn = document.getElementById("dashBtn");
+      const dashNote = document.getElementById("dashNote");
+      const stick = { x: 0, y: 0 }; // right +, up +
+      let stickId = null;
+      let lookId = null;
+      let stickOx = 0;
+      let stickOy = 0;
+      let lookX = 0;
+      let lookY = 0;
+
+      function setStick(dx, dy) {
+        const len = Math.hypot(dx, dy);
+        const k = len > STICK_R ? STICK_R / len : 1;
+        knobEl.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+        const m = Math.min(1, len / STICK_R);
+        const out = m < STICK_DEAD ? 0 : (m - STICK_DEAD) / (1 - STICK_DEAD);
+        stick.x = len ? (dx / len) * out : 0;
+        stick.y = len ? (-dy / len) * out : 0;
+        if (stickId === null) stickEl.style.cssText = ""; // back to its corner
+      }
+
+      const surface = renderer.domElement;
+      surface.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" || !joined) return;
+        document.body.classList.remove("showLb");
+        if (e.clientX < innerWidth * 0.45 && stickId === null) {
+          // the stick jumps to wherever the thumb lands
+          stickId = e.pointerId;
+          stickOx = e.clientX;
+          stickOy = e.clientY;
+          stickEl.style.cssText = `left:${stickOx - 60}px;top:${stickOy - 60}px;bottom:auto`;
+          setStick(0, 0);
+        } else if (lookId === null) {
+          lookId = e.pointerId;
+          lookX = e.clientX;
+          lookY = e.clientY;
+        }
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (e.pointerId === stickId) {
+          setStick(e.clientX - stickOx, e.clientY - stickOy);
+        } else if (e.pointerId === lookId) {
+          turnView(e.clientX - lookX, e.clientY - lookY, TOUCH_SENS);
+          lookX = e.clientX;
+          lookY = e.clientY;
+        }
+      });
+      for (const type of ["pointerup", "pointercancel"]) {
+        window.addEventListener(type, (e) => {
+          if (e.pointerId === stickId) {
+            stickId = null;
+            setStick(0, 0);
+          }
+          if (e.pointerId === lookId) lookId = null;
+        });
+      }
+      dashBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (joined) dashRequested = true;
+      });
+      // iOS still scrolls/zooms on some gestures unless touchmove is cancelled
+      document.addEventListener(
+        "touchmove",
+        (e) => {
+          if (joined) e.preventDefault();
+        },
+        { passive: false }
+      );
+      document.addEventListener("gesturestart", (e) => e.preventDefault());
+      document.addEventListener("contextmenu", (e) => {
+        if (touchMode) e.preventDefault();
+      });
+      document.getElementById("scoreboard").addEventListener("click", () => {
+        if (touchMode) document.body.classList.toggle("showLb");
+      });
+
+      window.addEventListener("blur", releaseInputs);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) releaseInputs();
+        else if (!ws || ws.readyState > WebSocket.OPEN) connect();
+      });
+
+      // WebSocket
+      const WS_PROTO = location.protocol === "https:" ? "wss" : "ws";
+      let ws = null;
+      let retryTimer = 0;
+      let retryDelay = 500;
+      // lets the server hand our stats back after a dropped connection
+      const sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const netStatus = document.getElementById("netStatus");
+
+      function send(obj) {
+        if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+      }
+
+      function connect() {
+        clearTimeout(retryTimer);
+        if (ws && ws.readyState <= WebSocket.OPEN) return;
+        const sock = new WebSocket(`${WS_PROTO}://${location.host}`);
+        ws = sock;
+        sock.addEventListener("open", () => {
+          retryDelay = 500;
+          netStatus.style.display = "none";
+        });
+        sock.addEventListener("message", (e) => {
+          if (sock === ws) onServerMessage(JSON.parse(e.data));
+        });
+        // Reconnect in place. Reloading the page here lost your name and team
+        // every time a phone's connection hiccuped.
+        sock.addEventListener("close", (e) => {
+          if (sock !== ws) return;
+          if (e.code === 4001) leaveTeam(); // kicked for being idle
+          isReady = false;
+          btnRed.disabled = btnBlue.disabled = false;
+          readyBtn.classList.remove("isReady");
+          updateTeamButtonsUI();
+          netStatus.style.display = "grid";
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(connect, retryDelay);
+          retryDelay = Math.min(5000, retryDelay * 2);
+        });
+      }
+
+      window.addEventListener("pagehide", () => ws?.close(1000, "leaving"));
       let myId = null;
       let lastServerSpeed = 0;
       let myDashCooldownUntil = 0;
       const MODEL_YAW_OFFSET = Math.PI;
-      // ---- smoothing for my car (client-side interpolation) ----
-      const myBuf = []; // [{x,z,yaw,t}]
-      const INTERP_DELAY = 0.0001; // 50ms buffer (try 0.08–0.14)
+
+      // ---- Smoothing (everyone, including me) ----
+      // Snapshots arrive ~30x/s and unevenly on mobile data. Move along the last
+      // known velocity, and ease out whatever error is left.
+      const MAX_EXTRAPOLATE = 0.12; // s
+      const me = { x: 0, z: 0, yaw: 0, net: null };
+      function netUpdate(o, p) {
+        const jumped =
+          !o.net || Math.hypot(p.x - o.net.x, p.z - o.net.z) > 15; // respawn
+        o.net = { ...p, at: performance.now() / 1000 };
+        if (jumped) {
+          o.x = p.x;
+          o.z = p.z;
+          o.yaw = p.yaw;
+        }
+      }
+      function smooth(o, dt) {
+        const n = o.net;
+        if (!n) return;
+        const age = Math.min(MAX_EXTRAPOLATE, performance.now() / 1000 - n.at);
+        const k = 1 - Math.exp(-18 * dt);
+        o.x += n.vx * dt;
+        o.z += n.vz * dt;
+        o.x += (n.x + n.vx * age - o.x) * k;
+        o.z += (n.z + n.vz * age - o.z) * k;
+        o.yaw = lerpAngle(o.yaw, n.yaw, k);
+      }
+
       let helloAck = false;
 
       function sendHello() {
-        if (ws.readyState !== WebSocket.OPEN) return;
         if (!hasTeam) return; // allow in lobby after team pick
-        ws.send(JSON.stringify({ type: "hello", name: myName, team: myTeam }));
+        send({ type: "hello", name: myName, team: myTeam, sid });
       }
-      function applyTeamUIColors(team) {
-        const root = document.documentElement;
+      function readName() {
+        return (nameInput.value ?? "").trim().slice(0, 18) || "Player";
+      }
+      nameInput.value = store.get("ctf-name") ?? "";
+      // typing your name AFTER picking a team used to be ignored
+      nameInput.addEventListener("input", () => {
+        store.set("ctf-name", nameInput.value.trim());
+        if (!hasTeam) return;
+        myName = readName();
+        sendHello();
+      });
+      nameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") nameInput.blur();
+      });
 
-        if (team === "red") {
-          root.style.setProperty("--team-idle", "#ff2800"); // 🔴 unpressed
-          root.style.setProperty("--team-pressed", "#99231d"); // 🔴 pressed
-        } else if (team === "blue") {
-          root.style.setProperty("--team-idle", "#00b4d8"); // 🔵 unpressed
-          root.style.setProperty("--team-pressed", "#000080"); // 🔵 pressed
-        }
+      function leaveTeam() {
+        hasTeam = false;
+        myTeam = null;
+        isReady = false;
+        readyBtn.disabled = true;
+        returnToLobby();
       }
 
       function chooseTeam(team) {
-        const name = (nameInput.value ?? "").trim().slice(0, 18) || "Player";
-        myName = name;
+        nameInput.blur(); // closes the phone keyboard
+        myName = readName();
         myTeam = team;
         hasTeam = true;
         isReady = false;
@@ -1304,11 +1753,8 @@
         btnRed.disabled = false;
         btnBlue.disabled = false;
 
-        // send name/team to server (NO spawn anymore)
-        ws.send(JSON.stringify({ type: "hello", name: myName, team: myTeam }));
-        if (serverRunning) {
-          ws.send(JSON.stringify({ type: "spawn" }));
-        }
+        // if a match is already running, the server drops us straight in
+        sendHello();
       }
       btnRed.addEventListener("click", () => chooseTeam("red"));
       btnBlue.addEventListener("click", () => chooseTeam("blue"));
@@ -1316,10 +1762,8 @@
       readyBtn.addEventListener("click", () => {
         if (!hasTeam) return;
 
-        // ✅ If game already running, this button means "JOIN GAME"
         if (serverRunning) {
-          pendingJoin = true;
-          ws.send(JSON.stringify({ type: "spawn" })); // ✅ ask server to spawn us
+          sendHello();
           return;
         }
         // ✅ Otherwise we're in lobby: toggle ready
@@ -1332,39 +1776,30 @@
         btnBlue.disabled = isReady;
         updateTeamButtonsUI();
 
-        ws.send(JSON.stringify({ type: "ready", ready: isReady }));
+        send({ type: "ready", ready: isReady });
       });
 
-      ws.addEventListener("open", () => {
-        // show join UI only after socket is up (optional but clean)
-        showJoin();
-      });
-
-      ws.addEventListener("close", () => {
-        setTimeout(() => location.reload(), 200);
-      });
-
-      // send input 20x/sec ONLY after joining
-      setInterval(() => {
-        if (ws.readyState !== WebSocket.OPEN) return;
+      // send input 30x/sec ONLY after joining
+      function sendInput() {
         if (!joined) return;
-        if (paused) return;
-
-        ws.send(
-          JSON.stringify({
-            type: "input",
-            ...keys,
-            yaw: viewYaw,
-            dash: dashRequested,
-          })
-        );
+        const f = (keys.w ? 1 : 0) - (keys.s ? 1 : 0) + stick.y;
+        const s = (keys.a ? 1 : 0) - (keys.d ? 1 : 0) - stick.x;
+        send({
+          type: "input",
+          f: paused ? 0 : f,
+          s: paused ? 0 : s,
+          yaw: viewYaw,
+          dash: dashRequested && !paused,
+          idle: paused,
+        });
         dashRequested = false; // consume the dash so it only triggers once
-      }, 50);
+      }
+      setInterval(sendInput, 33);
 
       // keep trying hello until server reflects it
       setInterval(() => {
         if (!hasTeam) return;
-        if (!helloAck) sendHello();
+        if (joined && !helloAck) sendHello();
       }, 800);
 
       function esc(s) {
@@ -1386,7 +1821,7 @@
         const team = entry?.team ?? null;
         const value = Number(entry?.value ?? 0);
 
-        const col = team ? scoreboardTeamColor(team) : "rgba(255,255,255,0.9)";
+        const col = team ? teamColor(team) : "rgba(255,255,255,0.9)";
 
         return `
                                         <div class="lbLine">
@@ -1398,20 +1833,83 @@
                                       `;
       }
 
-      function renderTop(list, n = 2) {
-        const arr = Array.isArray(list) ? list : [];
-        let html = "";
-        for (let i = 0; i < n; i++) {
-          html += fmtLine(arr[i] ?? { name: "Player", team: null, value: 0 });
-        }
-        return html;
+      function renderTop(list) {
+        return (Array.isArray(list) ? list : []).map(fmtLine).join("");
       }
-      ws.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
+
+      // Only touch the DOM when something changed. Rebuilding all of this on
+      // every packet is what makes phones stutter.
+      const lastHtml = new Map();
+      function setHtml(el, html) {
+        if (lastHtml.get(el) === html) return;
+        lastHtml.set(el, html);
+        el.innerHTML = html;
+      }
+      function setText(el, text) {
+        if (el.textContent !== text) el.textContent = text;
+      }
+
+      const banner = document.getElementById("banner");
+      let bannerTimer = 0;
+      function showBanner(text, color = "white", ms = 2600) {
+        banner.textContent = text;
+        banner.style.color = color;
+        banner.classList.add("show");
+        clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => banner.classList.remove("show"), ms);
+      }
+
+      // Say what just happened, so a sudden respawn isn't a mystery
+      let prevFlags = null;
+      let prevScores = null;
+      let prevMyLock = 0;
+      function announce(msg) {
+        const carrier = Object.fromEntries(
+          msg.flags.map((f) => [f.baseTeam, f.carrier])
+        );
+        const mine = msg.players.find((p) => p.id === myId);
+        if (joined && mine && prevFlags && prevScores) {
+          const enemy = myTeam === "red" ? "blue" : "red";
+          const scorer = ["red", "blue"].find(
+            (t) => msg.scores[t] > prevScores[t]
+          );
+          if (scorer) {
+            showBanner(`${scorer.toUpperCase()} SCORED`, teamColor(scorer));
+          } else if (completedInitialSpawn && mine.lock > prevMyLock) {
+            showBanner("YOU GOT TAGGED");
+          } else if (carrier[enemy] === myId && prevFlags[enemy] !== myId) {
+            showBanner("YOU HAVE THE FLAG! Run to the yellow beam", "#ffff55");
+          } else if (carrier[enemy] && !prevFlags[enemy]) {
+            showBanner("Your team has their flag", teamColor(myTeam));
+          } else if (carrier[myTeam] && !prevFlags[myTeam]) {
+            showBanner("YOUR FLAG WAS TAKEN! Tag them", teamColor(enemy));
+          } else if (!carrier[myTeam] && prevFlags[myTeam]) {
+            showBanner("Your flag is back home", teamColor(myTeam));
+          }
+        }
+        prevMyLock = mine?.lock ?? 0;
+        prevFlags = carrier;
+        prevScores = { ...msg.scores };
+      }
+
+      const matchResult = document.getElementById("matchResult");
+      let seenResult = null;
+      let flagState = [];
+      function onServerMessage(msg) {
+        if (msg.type === "welcome") {
+          myId = msg.id;
+          helloAck = false;
+          prevFlags = null;
+          sendHello(); // puts us back on our team after a reconnect
+          return;
+        }
+        if (msg.type !== "state") return;
+        syncClock(msg.t);
+
         // lobby countdown UI
         if (typeof msg.lobbyCountdown === "number" && msg.lobbyCountdown > 0) {
           lobbyStartText.style.display = "block";
-          lobbyStartText.textContent = `Game Starting ${msg.lobbyCountdown}...`;
+          setText(lobbyStartText, `Game Starting ${msg.lobbyCountdown}...`);
         } else {
           lobbyStartText.style.display = "none";
         }
@@ -1419,43 +1917,33 @@
         // when server starts game
         serverRunning = msg.phase === "running";
 
-        if (serverRunning && !wasServerRunning) {
-          if (hasTeam && isReady) {
-            pendingJoin = true;
-            ws.send(JSON.stringify({ type: "spawn" }));
-          }
+        // match over (or the server restarted): back to the join screen
+        if (joined && !serverRunning) returnToLobby();
+        const res = msg.lastResult;
+        if (seenResult === null) seenResult = res?.n ?? 0; // finished before we came
+        if (res && res.n !== seenResult) {
+          matchResult.style.display = "block";
+          matchResult.style.color = teamColor(res.team);
+          matchResult.textContent = `${res.team.toUpperCase()} WINS ${Math.max(res.red, res.blue)}–${Math.min(res.red, res.blue)}`;
+          seenResult = res.n;
         }
-
-        wasServerRunning = serverRunning;
 
         // ✅ Update button label while sitting in overlay
         if (!joined && hasTeam) {
           if (serverRunning) {
             readyBtn.disabled = false;
             readyBtn.classList.remove("isReady");
-            readyBtn.textContent = "JOIN GAME";
+            setText(readyBtn, "JOIN GAME");
           } else {
             // lobby
             readyBtn.disabled = false;
-            readyBtn.textContent = isReady ? "UNREADY" : "GET READY";
+            setText(readyBtn, isReady ? "UNREADY" : "GET READY");
           }
         }
-        if (msg.type === "welcome") {
-          myId = msg.id;
-          sendHello();
-          return;
-        }
-
         // ✅ Auto-enter game as soon as the server includes our player
         if (!joined && msg.phase === "running") {
-          const me = Array.isArray(msg.players)
-            ? msg.players.find((p) => p.id === myId)
-            : null;
-
-          if (me) {
-            enterGameNow(me);
-            pendingJoin = false;
-          }
+          const mine = msg.players.find((p) => p.id === myId);
+          if (mine) enterGameNow(mine);
         }
 
         // leaders
@@ -1467,39 +1955,24 @@
             points: [],
           };
 
-          leaderboardMount.innerHTML = `
-                                        <div class="lbStatTitle">Kills:</div>
-                                        ${renderTop(leaders.kills, 3)}
-
-                                        <div class="lbStatTitle">Flag Captures:</div>
-                                        ${renderTop(leaders.captures, 3)}
-
-                                        <div class="lbStatTitle">Points:</div>
-                                        ${renderTop(leaders.points, 3)}
-                                      `;
+          setHtml(
+            leaderboardMount,
+            `<div class="lbStatTitle">Kills:</div>
+             ${renderTop(leaders.kills)}
+             <div class="lbStatTitle">Flag Grabs:</div>
+             ${renderTop(leaders.captures)}
+             <div class="lbStatTitle">Points:</div>
+             ${renderTop(leaders.points)}`
+          );
         }
         // roster UI
         const roster = Array.isArray(msg.roster) ? msg.roster : [];
 
-        function escHtml(s) {
-          return String(s).replace(
-            /[&<>"']/g,
-            (c) =>
-              ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#39;",
-              })[c]
-          );
-        }
-
         function rosterLine(p) {
-          const nm = escHtml(p.name ?? "Player");
+          const nm = esc(p.name ?? "Player");
 
           const col = p.team
-            ? scoreboardTeamColor(p.team)
+            ? teamColor(p.team)
             : "rgba(255,255,255,0.9)";
 
           const readyTag = p.ready
@@ -1512,23 +1985,20 @@
         const reds = roster.filter((p) => p.team === "red");
         const blues = roster.filter((p) => p.team === "blue");
 
-        listRed.innerHTML = reds.map(rosterLine).join("<br>") || "—";
-        listBlue.innerHTML = blues.map(rosterLine).join("<br>") || "—";
+        setHtml(listRed, reds.map(rosterLine).join("<br>") || "—");
+        setHtml(listBlue, blues.map(rosterLine).join("<br>") || "—");
 
-        countRed.textContent = `${reds.length} player${
-          reds.length === 1 ? "" : "s"
-        }`;
-        countBlue.textContent = `${blues.length} player${
-          blues.length === 1 ? "" : "s"
-        }`;
+        const count = (n) => `${n} player${n === 1 ? "" : "s"}`;
+        setText(countRed, count(reds.length));
+        setText(countBlue, count(blues.length));
 
         // scoreboard
         if (msg.scores) {
-          scoreRedEl.textContent = String(msg.scores.red ?? 0);
-          scoreBlueEl.textContent = String(msg.scores.blue ?? 0);
+          setText(scoreRedEl, String(msg.scores.red ?? 0));
+          setText(scoreBlueEl, String(msg.scores.blue ?? 0));
         }
 
-        // ...keep your existing players/flags update code here (INSIDE this handler)
+        announce(msg);
 
         const alive = new Set();
 
@@ -1541,25 +2011,19 @@
             const ghost = otherCars.get(p.id);
             if (ghost) {
               scene.remove(ghost.mesh);
-              scene.remove(ghost.label);
+              removeLabel(ghost.label);
               otherCars.delete(p.id);
             }
 
             // only drive interpolation if you've actually joined
             if (joined) {
-              const nowT = performance.now() / 1000;
-
               lastServerSpeed = p.speed;
               myLockUntil = p.lock ?? 0;
               myDashCooldownUntil = p.dashCd ?? 0;
 
-              myBuf.push({ x: p.x, z: p.z, yaw: p.yaw, t: nowT });
-              while (myBuf.length > 30) myBuf.shift();
+              netUpdate(me, p);
 
               if (p.name === myName && p.team === myTeam) helloAck = true;
-
-              if (myLabel)
-                myLabel.position.set(car.position.x, 2.6, car.position.z);
             }
 
             continue; // ✅ skip the "other car" code
@@ -1568,67 +2032,29 @@
           // ---- everyone else ----
           let entry = otherCars.get(p.id);
 
+          const look = `${p.team}|${p.name}`;
+          if (entry && entry.look !== look) {
+            scene.remove(entry.mesh);
+            removeLabel(entry.label);
+            entry = null;
+          }
           if (!entry) {
-            const mesh = makeOtherCar();
-            const initialName = p.name ?? "Player";
-            const label = makeNameSprite(initialName, teamColor(p.team));
+            const label = makeNameSprite(p.name ?? "Player", teamColor(p.team));
             scene.add(label);
-            entry = { mesh, label, lastName: initialName };
+            entry = { mesh: makeOtherCar(p.team), label, look, net: null };
             otherCars.set(p.id, entry);
           }
-
-          const newName = p.name ?? "Player";
-          if (newName !== entry.lastName) {
-            scene.remove(entry.label);
-            entry.label = makeNameSprite(newName, teamColor(p.team));
-            scene.add(entry.label);
-            entry.lastName = newName;
-          }
-
-          entry.mesh.position.x = p.x;
-          entry.mesh.position.z = p.z;
-          entry.mesh.rotation.y = p.yaw;
-          entry.label.position.set(p.x, 2.6, p.z);
+          netUpdate(entry, p);
         }
 
         for (const [id, entry] of otherCars) {
           if (!alive.has(id)) {
             scene.remove(entry.mesh);
-            scene.remove(entry.label);
+            removeLabel(entry.label);
             otherCars.delete(id);
           }
         }
-        // ===== FLAGS UPDATE (PART D) =====
-        if (Array.isArray(msg.flags)) {
-          for (const f of msg.flags) {
-            const entry = flagMeshes[f.baseTeam];
-            if (!entry) continue;
-
-            if (f.carrier) {
-              const carrier = msg.players.find((p) => p.id === f.carrier);
-              if (carrier) {
-                entry.group.visible = true;
-
-                // keep above player (raise for taller pole)
-                entry.group.position.set(carrier.x, 3.4, carrier.z);
-
-                // rotate so cloth trails opposite motion
-                const { vx, vz } = getVelocity(carrier);
-                const speed2 = vx * vx + vz * vz;
-
-                if (speed2 > 0.02 * 0.02) {
-                  entry.group.rotation.y = Math.atan2(vx, vz);
-                }
-              } else {
-                entry.group.visible = false;
-              }
-            } else {
-              // not carried: show wherever server says it is (usually base)
-              entry.group.visible = true;
-              entry.group.position.set(f.x, 0.03, f.z);
-            }
-          }
-        }
+        flagState = msg.flags ?? []; // drawn in placeFlags()
         // ===== HOME BEACON VISIBILITY =====
         let carryingEnemy = false;
 
@@ -1650,53 +2076,78 @@
         } else {
           homeBeacon.visible = false;
         }
-      };
-      function setPaused(on) {
-        paused = on;
-        if (pauseEl) pauseEl.style.display = on ? "grid" : "none";
+      }
 
-        // release mouse when paused; reacquire on resume (must be from a click)
-        if (on) {
-          if (document.pointerLockElement === renderer.domElement) {
-            document.exitPointerLock();
+      function placeFlags() {
+        for (const f of flagState) {
+          const group = flagMeshes[f.baseTeam]?.group;
+          if (!group) continue;
+          if (!f.carrier) {
+            group.visible = true;
+            group.position.set(f.x, 0.03, f.z);
+            continue;
           }
+          // follow the smoothed carrier, or the flag shakes above their head
+          const c = f.carrier === myId ? me : otherCars.get(f.carrier);
+          group.visible = !!c?.net;
+          if (!c?.net) continue;
+          group.position.set(c.x, 3.4, c.z);
+          const { vx, vz } = c.net;
+          // cloth trails opposite motion
+          if (vx * vx + vz * vz > 0.25) group.rotation.y = Math.atan2(vx, vz);
         }
       }
 
-      function resumeFromPause() {
-        setPaused(false);
-
-        // this is inside a click handler (gesture) so it WILL work
-        renderer.domElement.requestPointerLock();
+      function setPaused(on) {
+        paused = on;
+        pauseEl.style.display = on ? "grid" : "none";
+        if (on) releaseInputs(); // used to keep running while paused
       }
-      function enterGameNow(me) {
+
+      function returnToLobby() {
+        joined = false;
+        isReady = false;
+        me.net = null;
+        completedInitialSpawn = false;
+        deathSpectatorUntil = 0;
+        prevLockLeft = 0;
+        myLockUntil = 0;
+        setPaused(false);
+        if (document.pointerLockElement) document.exitPointerLock();
+        if (myLabel) {
+          removeLabel(myLabel);
+          myLabel = null;
+        }
+        myHood.visible = false;
+        dashDot.visible = dashDotText.visible = dashRing.visible = false;
+        homeBeacon.visible = false;
+        banner.classList.remove("show");
+        btnRed.disabled = btnBlue.disabled = false;
+        readyBtn.classList.remove("isReady");
+        updateTeamButtonsUI();
+        showJoin();
+      }
+
+      function enterGameNow(mine) {
         const ghost = otherCars.get(myId);
         car.visible = false; // hide your own body in 1st-person
         if (ghost) {
           scene.remove(ghost.mesh);
-          scene.remove(ghost.label);
+          removeLabel(ghost.label);
           otherCars.delete(myId);
         }
         if (joined) return; // ✅ joined is what your camera + input use
-        inGame = true;
 
         // now actually hide overlay + show car
         hideJoin();
         setCameraMode(cameraMode); // re-apply current visibility rules
         // ✅ snap to server spawn position immediately
-        if (me) {
-          car.position.x = me.x;
-          car.position.z = me.z;
-          myBuf.length = 0;
-          myBuf.push({
-            x: me.x,
-            z: me.z,
-            yaw: me.yaw, // ✅ keep server yaw here
-            t: performance.now() / 1000,
-          });
-        }
+        me.net = null;
+        netUpdate(me, mine);
+        car.position.set(me.x, CAR_Y, me.z);
+        matchResult.style.display = "none";
 
-        if (myLabel) scene.remove(myLabel);
+        if (myLabel) removeLabel(myLabel);
         myLabel = makeNameSprite(myName, teamColor(myTeam)); // your existing label style
         scene.add(myLabel);
 
@@ -1704,8 +2155,6 @@
 
         // apply HUD/keys colors now that you're actually in game
         applyKeyColors(myTeam);
-        setKeysTeamColor(myTeam);
-        applyTeamUIColors(myTeam);
 
         joined = true; // only now we start sending input
         // start your view facing the spawn yaw from server
@@ -1713,23 +2162,32 @@
         viewPitch = 0;
         helloAck = false;
         sendHello();
-        setPaused(true); // show blank overlay until user clicks to play
-      }
-      function lerp(a, b, t) {
-        return a + (b - a) * t;
+        if (!touchMode) setPaused(true); // browsers need a click to lock the mouse
       }
       function lerpAngle(a, b, t) {
         let d = b - a;
-        while (d > Math.PI) d -= Math.PI * 2;
-        while (d < -Math.PI) d += Math.PI * 2;
+        d -= Math.PI * 2 * Math.round(d / (Math.PI * 2));
         return a + d * t;
       }
-      function applyMyCarInterpolation() {
+      let ringKey = "";
+      function updateCars(dt) {
+        for (const o of otherCars.values()) {
+          smooth(o, dt);
+          o.mesh.position.set(o.x, CAR_Y, o.z);
+          o.mesh.rotation.y = o.yaw;
+          o.label.position.set(o.x, LABEL_Y, o.z);
+        }
+        placeFlags();
         if (!joined) return;
 
-        const nowS = Date.now() / 1000;
+        smooth(me, dt);
+        car.position.set(me.x, CAR_Y, me.z);
+        car.rotation.y = me.yaw + MODEL_YAW_OFFSET;
+        if (myLabel) myLabel.position.set(me.x, LABEL_Y, me.z);
 
-        // ===== DASH HUD (always runs; NOT tied to frontMarker) =====
+        const nowS = serverNow();
+
+        // ===== DASH HUD =====
         if (dashDot && dashRing) {
           const inOwnHalf =
             (myTeam === "red" && car.position.x <= 0) ||
@@ -1753,7 +2211,7 @@
 
           const firstPerson = cameraMode === "first";
           const notSpectating = deathSpectatorUntil <= nowS;
-          const show = joined && firstPerson && notSpectating;
+          const show = joined && firstPerson && notSpectating && !touchMode;
 
           dashDot.visible = show;
           dashDotText.visible = show;
@@ -1762,8 +2220,16 @@
           // base circle color (ready = neon green)
           dashDot.material.color.setHex(dashReady ? 0x00ff78 : 0xd3d3d3);
 
-          // draw clockwise “clock fill”
-          if (dashRingCtx) {
+          if (touchMode) {
+            dashBtn.classList.toggle("ready", dashReady);
+            dashBtn.style.setProperty("--fill", `${Math.round(fracRaw * 100)}%`);
+            setText(dashNote, inOwnHalf ? "" : "your half only");
+          }
+
+          // draw clockwise “clock fill” (only when it changed)
+          const key = `${segProgress.toFixed(2)}|${dashReady}`;
+          if (show && dashRingCtx && key !== ringKey) {
+            ringKey = key;
             const ctx = dashRingCtx;
             const w = dashRingCanvas.width;
             const h = dashRingCanvas.height;
@@ -1820,47 +2286,6 @@
           }
         }
 
-        if (myBuf.length === 0) return;
-
-        const renderT = performance.now() / 1000 - INTERP_DELAY;
-
-        // If we're at/after the newest sample time, snap to latest (no freeze)
-        const last = myBuf[myBuf.length - 1];
-        if (renderT >= last.t || myBuf.length < 2) {
-          car.position.set(last.x, car.position.y, last.z);
-          car.rotation.y = last.yaw + MODEL_YAW_OFFSET;
-          if (myLabel)
-            myLabel.position.set(car.position.x, 2.6, car.position.z);
-          return;
-        }
-
-        // drop old samples so [0] is the last one <= renderT
-        while (myBuf.length >= 2 && myBuf[1].t <= renderT) myBuf.shift();
-
-        const a = myBuf[0];
-        const b = myBuf[1];
-        if (!a || !b) return;
-
-        // teleport snap (respawn/tag): if jump is huge, snap to b
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        if (dx * dx + dz * dz > 20 * 20) {
-          car.position.set(b.x, car.position.y, b.z);
-          car.rotation.y = b.yaw + MODEL_YAW_OFFSET;
-          if (myLabel)
-            myLabel.position.set(car.position.x, 2.6, car.position.z);
-          return;
-        }
-
-        const span = Math.max(0.0001, b.t - a.t);
-        let t = (renderT - a.t) / span;
-        t = Math.max(0, Math.min(1, t));
-
-        car.position.x = lerp(a.x, b.x, t);
-        car.position.z = lerp(a.z, b.z, t);
-        car.rotation.y = lerpAngle(a.yaw, b.yaw, t) + MODEL_YAW_OFFSET;
-
-        if (myLabel) myLabel.position.set(car.position.x, 2.6, car.position.z);
       }
       function updateTeamButtonsUI() {
         if (!btnRedLabel || !btnBlueLabel) return;
@@ -1882,10 +2307,10 @@
         // Ready state
         if (myTeam === "red") {
           btnRedLabel.textContent = "YOU ARE ON RED";
-          btnBlueLabel.textContent = "CLICK UNREADY TO CHANGE TEAM";
+          btnBlueLabel.textContent = "UNREADY TO CHANGE TEAM";
         } else if (myTeam === "blue") {
           btnBlueLabel.textContent = "YOU ARE ON BLUE";
-          btnRedLabel.textContent = "CLICK UNREADY TO CHANGE TEAM";
+          btnRedLabel.textContent = "UNREADY TO CHANGE TEAM";
         }
       }
       function updateCamera(dt) {
@@ -1898,7 +2323,7 @@
           return;
         }
 
-        const nowS = Date.now() / 1000;
+        const nowS = serverNow();
 
         // ✅ death spectator cam during the 3s lock AFTER you've spawned at least once
         if (deathSpectatorUntil > nowS) {
@@ -1916,7 +2341,7 @@
         }
 
         // TRUE first-person (no smoothing)
-        const eye = car.position.clone().add(new THREE.Vector3(0, 2.2, 0));
+        const eye = new THREE.Vector3(car.position.x, EYE_Y, car.position.z);
 
         const dir = new THREE.Vector3(
           Math.sin(viewYaw) * Math.cos(viewPitch),
@@ -1930,38 +2355,16 @@
 
       const clock = new THREE.Clock();
       function animate() {
-        const dt = Math.min(0.033, clock.getDelta());
+        const dt = Math.min(0.1, clock.getDelta());
+        updateCars(dt); // before the camera, or the view trails a frame behind
         updateCamera(dt);
-        applyMyCarInterpolation();
-        // --- keep marker exactly on the collision radius at the front ---
-        if (frontMarker) {
-          const nowS = Date.now() / 1000;
-
-          const firstPerson = cameraMode === "first";
-          const notSpectating = deathSpectatorUntil <= nowS;
-
-          const show = joined && firstPerson && notSpectating;
-
-          frontMarker.visible = false;
-
-          if (show) {
-            // world forward direction from viewYaw
-            const fx = Math.sin(viewYaw);
-            const fz = Math.cos(viewYaw);
-
-            frontMarker.position.set(
-              car.position.x + fx * CAR_R,
-              0.06, // slightly above ground to avoid z-fighting
-              car.position.z + fz * CAR_R
-            );
-          }
-        }
         const teamCol = myTeam ? teamColor(myTeam) : "rgba(255,255,255,0.7)";
         const teamLabel = myTeam
           ? myTeam.charAt(0).toUpperCase() + myTeam.slice(1)
           : "(none)";
 
-        hud.innerHTML =
+        setHtml(
+          hud,
           `<span class="hudLabel">Name:</span> ` +
           `<span class="hudVal hudValBlack">${esc(
             myName || "(not joined)"
@@ -1973,9 +2376,10 @@
           `<span class="hudLabel">Speed:</span> ` +
           `<span class="hudVal hudValBlack">${Number(
             lastServerSpeed || 0
-          ).toFixed(2)} mph</span>`;
+          ).toFixed(0)} mph</span>`
+        );
 
-        const nowS = Date.now() / 1000;
+        const nowS = serverNow();
         const left = myLockUntil - nowS;
 
         // --- detect lock start/end to control death spectator + snap facing midline ---
@@ -2002,11 +2406,16 @@
             deathSpectatorUntil = 0;
           }
 
+          // someone scored while we were waiting: keep watching until the new lock ends
+          if (deathSpectatorUntil && left > 0.01) {
+            deathSpectatorUntil = myLockUntil;
+          }
+
           prevLockLeft = left;
         }
 
         if (joined && left > 0.01) {
-          freezeEl.textContent = String(Math.min(3, Math.ceil(left)));
+          setText(freezeEl, String(Math.min(3, Math.ceil(left))));
           freezeEl.style.display = "block";
         } else {
           freezeEl.style.display = "none";
@@ -2036,6 +2445,10 @@
         renderer.render(scene, camera);
         requestAnimationFrame(animate);
       }
+
+      setTouchMode(touchMode);
+      showJoin();
+      connect();
       animate();
     </script>
   </body>

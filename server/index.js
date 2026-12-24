@@ -1,6 +1,7 @@
 // server/index.js (ESM)
 import http from "http";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
@@ -21,10 +22,27 @@ const RED_SAFE_X = -HALF + ZONE_WIDTH;
 const BLUE_SAFE_X = HALF - ZONE_WIDTH;
 const TAG_EPS = 0.75;
 
+// Teammates used to spawn inside each other. Fan out along z: 0, 4, -4, 8, ...
+function freeSpawnZ(p, s) {
+  for (let i = 0; i < 100; i++) {
+    const z = s.z + Math.ceil(i / 2) * SPAWN_GAP * (i % 2 ? 1 : -1);
+    let taken = false;
+    for (const o of players.values()) {
+      if (o === p || !o.spawned) continue;
+      if (dist2(s.x, z, o.x, o.z) < 9) {
+        taken = true;
+        break;
+      }
+    }
+    if (!taken) return z;
+  }
+  return s.z;
+}
+
 function respawn(p) {
   const s = p.team === "red" ? SPAWN_RED : SPAWN_BLUE;
   p.x = s.x;
-  p.z = s.z;
+  p.z = freeSpawnZ(p, s);
   p.yaw = s.yaw;
 
   p.vx = 0;
@@ -65,6 +83,7 @@ const PLAYER_FRICTION = 0.92; // 0..1  (tangent damping on contact)
 // ---- Spawn points (must match client visuals) ----
 const YELLOW_DEPTH = 50;
 const FRONT_OFFSET = 5; // where your checkerboards are placed from yellow zone
+const SPAWN_GAP = 4; // space between teammates at spawn
 const SPAWN_OFFSET = 30; // ✅ spawn 30 blocks toward midline from checkerboard
 
 const redCheckX = -(HALF - YELLOW_DEPTH) + FRONT_OFFSET;
@@ -77,13 +96,6 @@ const INNER = HALF - WALL_THICK / 2;
 const MIN_B = -INNER + Math.max(CAR_HX, CAR_HZ);
 const MAX_B = +INNER - Math.max(CAR_HX, CAR_HZ);
 
-// --- Minecraft-style look ---
-let pointerLocked = false;
-let viewYaw = 0; // radians
-let viewPitch = 0; // radians
-const PITCH_LIMIT = Math.PI / 2 - 0.08; // keep from flipping
-const MOUSE_SENS = 0.0022; // tune
-
 // ---- Game state ----
 const players = new Map();
 // ---- Scores + Flags ----
@@ -91,13 +103,18 @@ const scores = { red: 0, blue: 0 };
 let phase = "lobby"; // "lobby" | "running"
 let countdownEndAt = 0; // unix seconds when countdown hits 0
 const COUNTDOWN_SECONDS = 5;
+const WIN_SCORE = 5; // first team to this many captures wins the match
+let lastResult = null; // { n, team, red, blue } of the last finished match
+let matchCount = 0;
+let emptySince = 0; // when the last team player left (ms), 0 = not empty
+const EMPTY_RESET_MS = 15000;
+const savedStats = new Map(); // client session id -> stats, survives a reconnect
 // flag bases are the checkerboards
 const FLAG_HOME = {
   red: { x: redCheckX, z: 0 },
   blue: { x: blueCheckX, z: 0 },
 };
 
-const PICKUP_R = 2.2;
 const CAPTURE_R = 3.2;
 // --- Checkerboard pickup area (must match client visuals) ---
 const TILE = 1;
@@ -149,10 +166,17 @@ function resetRound() {
 
   // respawn everyone (this will also drop flags, but flags already reset)
   for (const p of players.values()) {
-    if (!p.team) continue;
+    if (!p.team || !p.spawned) continue;
     respawn(p);
   }
 }
+
+function clearInputs(p) {
+  p.inputs.f = 0;
+  p.inputs.s = 0;
+  p.inputs.dash = false;
+}
+
 function resetMatchToLobby() {
   // reset match state
   scores.red = 0;
@@ -160,6 +184,8 @@ function resetMatchToLobby() {
 
   phase = "lobby";
   countdownEndAt = 0;
+  emptySince = 0;
+  savedStats.clear();
 
   // reset flags back to bases
   resetFlag("red");
@@ -176,6 +202,8 @@ function resetMatchToLobby() {
     p.steer = 0;
 
     p.spawnLockUntil = 0;
+    p.dashCooldownUntil = 0;
+    clearInputs(p);
 
     // optional: reset stats when match fully resets
     p.kills = 0;
@@ -186,6 +214,7 @@ function resetMatchToLobby() {
 function makePlayer(id) {
   return {
     id,
+    sid: null,
     name: "Player",
     team: null,
     spawned: false,
@@ -196,7 +225,9 @@ function makePlayer(id) {
     steer: 0,
     vx: 0,
     vz: 0,
-    inputs: { w: false, a: false, s: false, d: false },
+    // f: forward (+) / back (-), s: left (+) / right (-), both -1..1
+    inputs: { f: 0, s: 0, dash: false },
+    lastInputAt: 0,
     spawnLockUntil: 0,
     ready: false,
     lastSeen: Date.now(),
@@ -224,6 +255,11 @@ const MOVE = {
   drag: 1.5,
   stopEps: 0.02,
 };
+
+// The old loop integrated with the wrong timestep, so the game really ran at
+// about half of these numbers. This keeps the speed it was tuned at, without
+// the jitter and lag-spike teleports.
+const SIM_SPEED = 0.5;
 
 const DASH = {
   impulse: 35,
@@ -261,25 +297,53 @@ const server = http.createServer((req, res) => {
 });
 
 // ---- WebSocket ----
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 4096 });
 function cleanupPlayer(id) {
+  const p = players.get(id);
+  if (!p) return; // close + error can both fire
   dropFlagsIfCarrying(id);
   players.delete(id);
 
-  // ✅ if nobody is actively on a team anymore, reset the match
-  const teamCount = Array.from(players.values()).filter((p) => p.team).length;
-  if (teamCount === 0) resetMatchToLobby();
+  if (p.sid && phase === "running") {
+    savedStats.set(p.sid, {
+      kills: p.kills,
+      captures: p.captures,
+      points: p.points,
+    });
+  }
+
+  // nobody left on a team: reset soon, but give a dropped phone time to return
+  if (p.team && !Array.from(players.values()).some((o) => o.team)) {
+    emptySince = Date.now();
+  }
 }
+
+// Same browser came back before its old connection timed out
+function takeOverSession(p, sid) {
+  p.sid = sid;
+  for (const o of [...players.values()]) {
+    if (o !== p && o.sid === sid) cleanupPlayer(o.id);
+  }
+  const stats = savedStats.get(sid);
+  if (stats) Object.assign(p, stats);
+  savedStats.delete(sid);
+}
+
+const axis = (v) =>
+  typeof v === "number" && Number.isFinite(v)
+    ? Math.max(-1, Math.min(1, v))
+    : 0;
+
 wss.on("connection", (ws) => {
   const id = Math.random().toString(36).slice(2, 9);
   ws._pid = id; // <-- store player id on socket
-  ws.isAlive = true;
+  ws.missedPongs = 0;
 
   players.set(id, makePlayer(id));
   ws.send(JSON.stringify({ type: "welcome", id, name: players.get(id).name }));
 
   ws.on("pong", () => {
-    ws.isAlive = true;
+    ws.missedPongs = 0;
   });
 
   ws.on("message", (data) => {
@@ -289,21 +353,25 @@ wss.on("connection", (ws) => {
     } catch {
       return;
     }
+    if (!msg || typeof msg !== "object") return;
     const p = players.get(id);
     if (!p) return;
     if (msg.type === "spawn") {
       // only allow spawning when match is running
       if (phase !== "running") return;
-      if (!p.team) return;
+      if (!p.team || p.spawned) return; // no free teleport home mid-game
 
-      // spawn (or re-spawn) this player
+      // spawn this player
       p.spawned = true;
       respawn(p);
       return;
     }
-    p.lastSeen = Date.now();
+    if (!msg.idle) p.lastSeen = Date.now();
 
     if (msg.type === "hello") {
+      if (!p.sid && typeof msg.sid === "string" && msg.sid) {
+        takeOverSession(p, msg.sid.slice(0, 40));
+      }
       const name =
         String(msg.name ?? "Player")
           .trim()
@@ -313,8 +381,10 @@ wss.on("connection", (ws) => {
 
       p.name = name;
 
+      if (phase === "running" && p.spawned) return; // no switching mid-game
       if (p.team && newTeam && p.team !== newTeam) p.ready = false;
       p.team = newTeam;
+      if (p.team) emptySince = 0;
 
       if (phase === "lobby") {
         p.spawned = false;
@@ -339,17 +409,17 @@ wss.on("connection", (ws) => {
     }
 
     if (msg.type === "input") {
-      p.inputs.dash = !!msg.dash;
-      if (typeof msg.yaw === "number" && Number.isFinite(msg.yaw)) {
-        p.yaw = msg.yaw;
-      }
       if (phase !== "running") return;
       if (!p.team || !p.spawned) return;
 
-      p.inputs.w = !!msg.w;
-      p.inputs.a = !!msg.a;
-      p.inputs.s = !!msg.s;
-      p.inputs.d = !!msg.d;
+      if (typeof msg.yaw === "number" && Number.isFinite(msg.yaw)) {
+        p.yaw = msg.yaw;
+      }
+      // latch it: two packets can land in one tick and the 2nd says dash=false
+      if (msg.dash) p.inputs.dash = true;
+      p.inputs.f = axis(msg.f);
+      p.inputs.s = axis(msg.s);
+      p.lastInputAt = Date.now();
       return;
     }
   });
@@ -357,7 +427,8 @@ wss.on("connection", (ws) => {
   ws.on("close", () => cleanupPlayer(id));
   ws.on("error", () => cleanupPlayer(id)); // <-- important for abrupt disconnects
 });
-const IDLE_KICK_MS = 60000; // 60s (tune)
+const IDLE_KICK_MS = 5 * 60000; // long enough to wait for friends in the lobby
+const INPUT_STALE_MS = 500; // stop a player whose connection went quiet
 
 setInterval(() => {
   const now = Date.now();
@@ -372,26 +443,27 @@ setInterval(() => {
       continue;
     }
 
-    if (now - (p.lastSeen ?? 0) > IDLE_KICK_MS) {
+    if (p.team && now - p.lastSeen > IDLE_KICK_MS) {
       cleanupPlayer(id);
-      ws.terminate();
+      ws.close(4001, "idle");
     }
   }
 }, 1000);
 
 // existing ping/pong logic...
 const HEARTBEAT_MS = 2000;
+const MAX_MISSED_PONGS = 4; // phones drop out for a few seconds all the time
 
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (ws.isAlive === false) {
+    if (ws.missedPongs >= MAX_MISSED_PONGS) {
       const id = ws._pid;
       if (id) cleanupPlayer(id);
       ws.terminate();
       continue;
     }
 
-    ws.isAlive = false;
+    ws.missedPongs++;
     ws.ping();
   }
 }, HEARTBEAT_MS);
@@ -419,7 +491,13 @@ function topNBy(stat, n = 3) {
 }
 // ---- Sim loop ----
 let last = Date.now();
+let tick = 0;
+const round2 = (v) => Math.round(v * 100) / 100;
+
 setInterval(() => {
+  if (emptySince && Date.now() - emptySince > EMPTY_RESET_MS) {
+    resetMatchToLobby();
+  }
   const now = Date.now();
   let dt = (now - last) / 1000;
   last = now;
@@ -432,16 +510,19 @@ setInterval(() => {
     dt -= h;
 
     // ---- Per-player movement (car throttle + brake + reverse) ----
+    const step = h * SIM_SPEED;
     const vels = new Map(); // id -> { vx, vz }
 
     for (const p of players.values()) {
-      if (!p.team) continue;
+      if (phase !== "running" || !p.team || !p.spawned) continue;
 
       const nowS = Date.now() / 1000;
+      if (now - p.lastInputAt > INPUT_STALE_MS) clearInputs(p);
       if (nowS < (p.spawnLockUntil ?? 0)) {
         p.vx = 0;
         p.vz = 0;
         p.speed = 0;
+        p.inputs.dash = false; // don't fire a dash saved up during the lock
         vels.set(p.id, { vx: 0, vz: 0 });
         continue;
       }
@@ -461,8 +542,8 @@ setInterval(() => {
       }
       p.inputs.dash = false; // consume dash input
       // inputs -> wish direction in camera yaw space
-      const forwardIn = (p.inputs.w ? 1 : 0) - (p.inputs.s ? 1 : 0); // W/S
-      const strafeIn = (p.inputs.a ? 1 : 0) - (p.inputs.d ? 1 : 0); // A = left
+      const forwardIn = p.inputs.f;
+      const strafeIn = p.inputs.s;
 
       // camera forward/right on XZ plane from yaw
       const fx = Math.sin(p.yaw);
@@ -474,19 +555,20 @@ setInterval(() => {
       let dxWish = fx * forwardIn + rx * strafeIn;
       let dzWish = fz * forwardIn + rz * strafeIn;
 
-      // normalize so diagonal isn't faster
+      // cap at 1 so diagonal isn't faster (a joystick can also push less than 1)
       const mag = Math.hypot(dxWish, dzWish);
       if (mag > 0) {
-        dxWish /= mag;
-        dzWish /= mag;
+        const cap = Math.max(1, mag);
+        dxWish /= cap;
+        dzWish /= cap;
 
         // accelerate toward wish dir
-        p.vx += dxWish * MOVE.accelFwd * dt;
-        p.vz += dzWish * MOVE.accelFwd * dt;
+        p.vx += dxWish * MOVE.accelFwd * step;
+        p.vz += dzWish * MOVE.accelFwd * step;
       }
 
       // drag (same as you already do)
-      const dragFactor = Math.exp(-MOVE.drag * dt);
+      const dragFactor = Math.exp(-MOVE.drag * step);
       p.vx *= dragFactor;
       p.vz *= dragFactor;
 
@@ -505,8 +587,8 @@ setInterval(() => {
       if (Math.abs(p.vz) < MOVE.stopEps) p.vz = 0;
 
       // integrate position
-      let nextX = p.x + p.vx * dt;
-      let nextZ = p.z + p.vz * dt;
+      let nextX = p.x + p.vx * step;
+      let nextZ = p.z + p.vz * step;
 
       // wall clamp + bounce
       let hit = false;
@@ -626,13 +708,17 @@ setInterval(() => {
 
     const nowS2 = Date.now() / 1000;
     const arr = Array.from(players.values()).filter(
-      (p) => p.team && p.spawned && nowS2 >= (p.spawnLockUntil ?? 0)
+      (p) =>
+        phase === "running" &&
+        p.team && p.spawned && nowS2 >= (p.spawnLockUntil ?? 0)
     );
 
     for (let i = 0; i < arr.length; i++) {
       for (let j = i + 1; j < arr.length; j++) {
         const a = arr[i];
         const b = arr[j];
+        // tagged earlier in this same step
+        if (nowS2 < a.spawnLockUntil || nowS2 < b.spawnLockUntil) continue;
 
         const mtv = obbMTV(a, b);
         const TAG_R = CAR_R * 2 + 0.35; // tune
@@ -650,6 +736,12 @@ setInterval(() => {
             a.kills++;
             respawn(b);
           }
+          if (tagA || tagB) {
+            // someone just teleported home: don't bounce off where they were
+            if (tagA) vels.set(a.id, { vx: 0, vz: 0 });
+            if (tagB) vels.set(b.id, { vx: 0, vz: 0 });
+            continue;
+          }
         }
         if (!mtv) continue;
 
@@ -662,6 +754,10 @@ setInterval(() => {
         a.z -= nz * (push / 2);
         b.x += nx * (push / 2);
         b.z += nz * (push / 2);
+        for (const p of [a, b]) {
+          p.x = Math.max(MIN_B, Math.min(MAX_B, p.x)); // not through walls
+          p.z = Math.max(MIN_B, Math.min(MAX_B, p.z));
+        }
 
         // --- impulse (bounce/friction) same as before ---
         let va = vels.get(a.id) ?? { vx: a.vx, vz: a.vz };
@@ -689,22 +785,6 @@ setInterval(() => {
           vb.vz -= tImpulse * tz;
         }
 
-        // --- tagging AFTER collision (tags from any side/back/front) ---
-        const tagA = shouldTag(a, b); // b tags a
-        const tagB = shouldTag(b, a); // a tags b
-
-        if (tagA) {
-          b.kills = (b.kills ?? 0) + 1;
-          respawn(a);
-          va = { vx: 0, vz: 0 };
-        }
-
-        if (tagB) {
-          a.kills = (a.kills ?? 0) + 1;
-          respawn(b);
-          vb = { vx: 0, vz: 0 };
-        }
-
         vels.set(a.id, va);
         vels.set(b.id, vb);
       }
@@ -713,13 +793,6 @@ setInterval(() => {
     // ---- Apply updated velocities back to players ----
     for (const p of players.values()) {
       if (!p.team) continue;
-      // optional but recommended: align yaw slightly toward movement direction
-      // ✅ only align yaw toward velocity when moving forward (not reversing)
-      if (p.speed > 0.5) {
-        const fx = Math.sin(p.yaw);
-        const fz = Math.cos(p.yaw);
-        const vForward = p.vx * fx + p.vz * fz; // signed forward speed
-      }
       const v = vels.get(p.id);
       if (!v) continue;
 
@@ -732,7 +805,7 @@ setInterval(() => {
 
     // 1) pickup (this one is per-player)
     for (const p of players.values()) {
-      if (!p.team) continue;
+      if (phase !== "running" || !p.team || !p.spawned) continue;
 
       for (const f of Object.values(flags)) {
         if (f.carrier) continue;
@@ -746,10 +819,6 @@ setInterval(() => {
         f.carrier = p.id;
         p.captures = (p.captures ?? 0) + 1;
       }
-    }
-
-    // 2) carry + capture (this is global, not per-player)
-    for (const f of Object.values(flags)) {
     }
 
     // 2) carry follows player + check capture
@@ -779,7 +848,12 @@ setInterval(() => {
 
         carrier.points = (carrier.points ?? 0) + 1;
 
-        resetRound();
+        if (scores[carrier.team] >= WIN_SCORE) {
+          lastResult = { n: ++matchCount, team: carrier.team, ...scores };
+          resetMatchToLobby();
+        } else {
+          resetRound();
+        }
         break; // stop processing flags this tick
       }
     }
@@ -802,6 +876,7 @@ setInterval(() => {
       if (countdownEndAt && nowS >= countdownEndAt) {
         phase = "running";
         countdownEndAt = 0;
+        for (const p of teamPlayers) p.ready = false; // must ready up again next match
 
         // spawn everyone together + apply spawn lock
         for (const p of teamPlayers) {
@@ -811,6 +886,10 @@ setInterval(() => {
       }
     }
   }
+  // physics runs at 60Hz, but 30 snapshots a second is plenty for a phone:
+  // the client moves everyone along their velocity in between
+  if (tick++ % 2) return;
+
   const nowS = Date.now() / 1000;
   if (phase === "lobby" && countdownEndAt) {
     lobbyCountdown = Math.max(1, Math.ceil(countdownEndAt - nowS));
@@ -831,10 +910,12 @@ setInterval(() => {
     type: "state",
     t: Date.now() / 1000,
     scores,
+    winScore: WIN_SCORE,
+    lastResult,
     flags: Object.values(flags).map((f) => ({
       baseTeam: f.baseTeam,
-      x: f.x,
-      z: f.z,
+      x: round2(f.x),
+      z: round2(f.z),
       carrier: f.carrier,
     })),
     players:
@@ -845,10 +926,12 @@ setInterval(() => {
               id: p.id,
               name: p.name,
               team: p.team,
-              x: p.x,
-              z: p.z,
-              yaw: p.yaw,
-              speed: p.speed,
+              x: round2(p.x),
+              z: round2(p.z),
+              vx: round2(p.vx * SIM_SPEED), // real units per second
+              vz: round2(p.vz * SIM_SPEED),
+              yaw: round2(p.yaw),
+              speed: round2(p.speed),
               lock: p.spawnLockUntil ?? 0,
               dashCd: p.dashCooldownUntil ?? 0,
             }))
@@ -857,12 +940,23 @@ setInterval(() => {
 
   const payload = JSON.stringify(snapshot);
   for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) client.send(payload);
+    // skip clients that are backed up, or their lag keeps growing
+    if (client.readyState !== WebSocket.OPEN) continue;
+    if (client.bufferedAmount > 32768) continue;
+    client.send(payload);
   }
 }, 1000 / 60);
 
 const PORT = Number(process.env.PORT) || 8080;
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log("Server running on port", PORT);
+  console.log(`Server running: http://localhost:${PORT}`);
+  // open one of these on a phone that's on the same Wi-Fi
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.family === "IPv4" && !a.internal) {
+        console.log(`On your phone:  http://${a.address}:${PORT}`);
+      }
+    }
+  }
 });
