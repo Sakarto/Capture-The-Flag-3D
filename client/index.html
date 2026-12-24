@@ -834,7 +834,8 @@
 
         <div class="hint">
           Pick a team, then press GET READY. Grab the enemy flag and bring it
-          back to your checkerboard. First to 5 wins.
+          back to your checkerboard. First to
+          <span id="winScore">10</span> wins.
         </div>
       </div>
     </div>
@@ -1029,6 +1030,7 @@
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.lineWidth = 7;
+        ctx.lineJoin = "round"; // no spikes on letters like M
         ctx.strokeStyle = "rgba(0,0,0,0.75)";
         ctx.fillStyle = color;
         ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
@@ -1301,8 +1303,16 @@
       function makeOtherCar(team) {
         const m = new THREE.Mesh(
           new THREE.BoxGeometry(2, 2, 2),
-          new THREE.MeshStandardMaterial({ color: teamColor(team) })
+          new THREE.MeshStandardMaterial({ color: 0x111111 })
         );
+        // Black body so it stands out on both halves, team color on the trim.
+        // Basic material = always full brightness, even on the shaded side.
+        const trim = new THREE.MeshBasicMaterial({ color: teamColor(team) });
+        const band = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.45, 2.08), trim);
+        band.position.y = 0.2;
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 1.2), trim);
+        roof.position.y = 1.04;
+        m.add(band, roof);
         m.position.y = CAR_Y;
         scene.add(m);
         return m;
@@ -1892,6 +1902,7 @@
         prevScores = { ...msg.scores };
       }
 
+      const winScoreEl = document.getElementById("winScore");
       const matchResult = document.getElementById("matchResult");
       let seenResult = null;
       let flagState = [];
@@ -1905,6 +1916,7 @@
         }
         if (msg.type !== "state") return;
         syncClock(msg.t);
+        setText(winScoreEl, String(msg.winScore));
 
         // lobby countdown UI
         if (typeof msg.lobbyCountdown === "number" && msg.lobbyCountdown > 0) {

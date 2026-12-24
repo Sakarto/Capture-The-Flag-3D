@@ -103,7 +103,7 @@ const scores = { red: 0, blue: 0 };
 let phase = "lobby"; // "lobby" | "running"
 let countdownEndAt = 0; // unix seconds when countdown hits 0
 const COUNTDOWN_SECONDS = 5;
-const WIN_SCORE = 5; // first team to this many captures wins the match
+const WIN_SCORE = 10; // first team to this many captures wins the match
 let lastResult = null; // { n, team, red, blue } of the last finished match
 let matchCount = 0;
 let emptySince = 0; // when the last team player left (ms), 0 = not empty
